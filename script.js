@@ -1,4 +1,4 @@
-// script.js - Versión corregida
+// script.js - Versión corregida y sincronizada con nube
 let musicData = [];
 let sortedIndexList = [];
 let recordDataList = [];
@@ -38,44 +38,139 @@ fetch('songList.json')
         console.error("Error loading JSON:", error);
     });
 
-// ESPERAR A QUE TODO CARGUE
 document.addEventListener("DOMContentLoaded", function() {
     document.title = config.title;
-    document.querySelector('meta[name="og:site_name"]').setAttribute("content", config.title);
-    document.querySelector('meta[name="og:description"]').setAttribute("content", config.description);
-    
-    // Configurar auth solo si existe
+    document.querySelector('meta[name="og:site_name"]')?.setAttribute("content", config.title);
+    document.querySelector('meta[name="og:description"]')?.setAttribute("content", config.description);
+
     if (typeof setupAuthModal !== 'undefined') {
         try {
             setupAuthModal();
-        } catch(e) {
+        } catch (e) {
             console.log("Auth not available");
         }
     }
+
+    configureLoadButton();
 });
- {
- configureLoadButton();
- }
+
+function clearLocalRankingStorage() {
+    const keys = [
+        'sortedIndexList', 'recordDataList', 'parentIndexList',
+        'leftIndex', 'leftInnerIndex', 'rightIndex', 'rightInnerIndex',
+        'battleNo', 'sortedNo', 'pointer', 'totalBattles',
+        'sortedIndexListPrev', 'recordDataListPrev', 'parentIndexListPrev',
+        'leftIndexPrev', 'leftInnerIndexPrev', 'rightIndexPrev', 'rightInnerIndexPrev',
+        'battleNoPrev', 'sortedNoPrev', 'pointerPrev'
+    ];
+    keys.forEach(k => localStorage.removeItem(`${config.localStoragePrefix}-${k}`));
+}
+
+function handleLogout() {
+    if (typeof logout === 'function') {
+        logout();
+    }
+    clearLocalRankingStorage();
+    configureLoadButton();
+}
+
+function renderLoadedRankingState(loadedData, showAlerts = false) {
+    sortedIndexList = loadedData.sortedIndexList;
+    recordDataList = loadedData.recordDataList;
+    parentIndexList = loadedData.parentIndexList;
+    leftIndex = loadedData.leftIndex;
+    leftInnerIndex = loadedData.leftInnerIndex;
+    rightIndex = loadedData.rightIndex;
+    rightInnerIndex = loadedData.rightInnerIndex;
+    battleNo = loadedData.battleNo;
+    sortedNo = loadedData.sortedNo;
+    pointer = loadedData.pointer;
+    totalBattles = loadedData.totalBattles;
+
+    // Guardar en localStorage del dispositivo actual sin disparar otro upsert inmediato
+    localStorage.setItem(`${config.localStoragePrefix}-sortedIndexList`, JSON.stringify(sortedIndexList));
+    localStorage.setItem(`${config.localStoragePrefix}-recordDataList`, JSON.stringify(recordDataList));
+    localStorage.setItem(`${config.localStoragePrefix}-parentIndexList`, JSON.stringify(parentIndexList));
+    localStorage.setItem(`${config.localStoragePrefix}-leftIndex`, JSON.stringify(leftIndex));
+    localStorage.setItem(`${config.localStoragePrefix}-leftInnerIndex`, JSON.stringify(leftInnerIndex));
+    localStorage.setItem(`${config.localStoragePrefix}-rightIndex`, JSON.stringify(rightIndex));
+    localStorage.setItem(`${config.localStoragePrefix}-rightInnerIndex`, JSON.stringify(rightInnerIndex));
+    localStorage.setItem(`${config.localStoragePrefix}-battleNo`, JSON.stringify(battleNo));
+    localStorage.setItem(`${config.localStoragePrefix}-sortedNo`, JSON.stringify(sortedNo));
+    localStorage.setItem(`${config.localStoragePrefix}-pointer`, JSON.stringify(pointer));
+    localStorage.setItem(`${config.localStoragePrefix}-totalBattles`, JSON.stringify(totalBattles));
+
+    if (showAlerts) {
+        alert(`Data loaded! Battle ${battleNo} of ${totalBattles}`);
+    }
+
+    if (leftIndex == -1) {
+        document.querySelector('.progress-container').removeAttribute("hidden");
+        progressBar(`Completed! (${battleNo} battles)`, 100);
+        result();
+    } else {
+        document.querySelector('.title').style.display = "none";
+        document.getElementById("start").style.display = "none";
+        document.getElementById("load").style.display = "none";
+
+        if (!document.querySelector('.basic-button[onclick="undo()"]') && !document.getElementById("undoBtn")) {
+            let button1 = document.createElement("button");
+            button1.id = "undoBtn";
+            button1.classList.add("basic-button");
+            button1.textContent = "Undo";
+            button1.addEventListener("click", undo);
+            let container = document.querySelector(".button-container");
+            container.appendChild(button1);
+        }
+
+        document.querySelector('.progress-container').removeAttribute("hidden");
+        showDuel(sortedIndexList[leftIndex][leftInnerIndex], sortedIndexList[rightIndex][rightInnerIndex]);
+    }
+}
+
+// Llamar a esta función justo después de un login exitoso
+async function onUserLoggedIn() {
+    configureLoadButton();
+
+    if (typeof getCurrentUser === 'undefined' || !getCurrentUser() || typeof loadRankingData === 'undefined') {
+        return;
+    }
+
+    const res = await loadRankingData();
+    if (res.success && res.data && Array.isArray(res.data.sortedIndexList) && res.data.sortedIndexList.length > 0) {
+        // Espera a que musicData esté cargado si aún está en curso
+        if (!musicData || musicData.length === 0) {
+            try {
+                const response = await fetch('songList.json');
+                musicData = await response.json();
+            } catch (e) {
+                console.error("Error loading JSON on login:", e);
+            }
+        }
+        renderLoadedRankingState(res.data, false);
+    } else {
+        configureLoadButton();
+    }
+}
+
 function configureLoadButton() {
     let loadButton = document.getElementById("load");
     let title = document.querySelector('.title');
-    
-    // Leer el estado actual de localStorage
+
     let battleNoLocal = JSON.parse(localStorage.getItem(`${config.localStoragePrefix}-battleNo`));
     let leftIndexLocal = JSON.parse(localStorage.getItem(`${config.localStoragePrefix}-leftIndex`));
-    
+
     const user = (typeof getCurrentUser !== 'undefined') ? getCurrentUser() : null;
     const buttonContainer = document.querySelector('.button-container');
-    
-    // Eliminar botones viejos de auth para evitar duplicados
+
     const oldCloudLoadBtn = document.getElementById('cloudLoadBtn');
     const oldLoginBtn = document.getElementById('cloudLoginBtn');
     const oldUserDisplay = document.getElementById('userDisplay');
-    
+
     if (oldCloudLoadBtn) oldCloudLoadBtn.remove();
     if (oldLoginBtn) oldLoginBtn.remove();
     if (oldUserDisplay) oldUserDisplay.remove();
-    
+
     if (user) {
         let cloudLoadBtn = document.createElement('button');
         cloudLoadBtn.id = 'cloudLoadBtn';
@@ -84,11 +179,11 @@ function configureLoadButton() {
         cloudLoadBtn.style.backgroundColor = '#2d6a4f';
         cloudLoadBtn.onclick = loadFromCloud;
         buttonContainer.appendChild(cloudLoadBtn);
-        
+
         let userDisplay = document.createElement('div');
         userDisplay.id = 'userDisplay';
         userDisplay.className = 'user-display';
-        userDisplay.innerHTML = `✅ ${user.username} | <span onclick="logout()" style="cursor:pointer; color:#ff9999;">Logout</span>`;
+        userDisplay.innerHTML = `✅ ${user.username} | <span onclick="handleLogout()" style="cursor:pointer; color:#ff9999;">Logout</span>`;
         buttonContainer.appendChild(userDisplay);
     } else {
         let loginBtn = document.createElement('button');
@@ -99,27 +194,26 @@ function configureLoadButton() {
         loginBtn.onclick = showAuthModal;
         buttonContainer.appendChild(loginBtn);
     }
-    
-    // 🔹 CONFIGURAR BOTÓN LOAD SEGÚN EL ESTADO ACTUAL 🔹
+
     if (battleNoLocal == null) {
-        // No hay datos guardados
         loadButton.hidden = true;
-        title.textContent = 'Press "Start" to begin sorting.';
+        if (title && title.style.display !== "none") {
+            title.textContent = 'Press "Start" to begin sorting.';
+        }
     } else {
         loadButton.hidden = false;
-        if (leftIndexLocal == -1) {
-            // El ranking ya está completado (leftIndex = -1)
-            loadButton.textContent = "Show Results";
-            title.textContent = 'Press "Start" to begin sorting or "Show Results" to display results of previous sorting.';
-        } else {
-            // Hay progreso guardado
-            loadButton.textContent = "Continue";
-            title.textContent = 'Press "Start" to begin sorting or "Continue" to load saved progress and resume where you left.';
+        if (title && title.style.display !== "none") {
+            if (leftIndexLocal == -1) {
+                loadButton.textContent = "Show Results";
+                title.textContent = 'Press "Start" to begin sorting or "Show Results" to display results of previous sorting.';
+            } else {
+                loadButton.textContent = "Continue";
+                title.textContent = 'Press "Start" to begin sorting or "Continue" to load saved progress and resume where you left.';
+            }
         }
     }
 }
 
-// Función para guardar en cloud
 async function saveToCloud() {
     if (typeof getCurrentUser === 'undefined' || !getCurrentUser()) {
         if (typeof showAuthModal !== 'undefined') {
@@ -127,12 +221,12 @@ async function saveToCloud() {
         }
         return;
     }
-    
+
     if (typeof saveRankingData === 'undefined') {
         alert("Cloud save not configured");
         return;
     }
-    
+
     const rankingData = {
         sortedIndexList,
         recordDataList,
@@ -146,7 +240,7 @@ async function saveToCloud() {
         pointer,
         totalBattles
     };
-    
+
     const result = await saveRankingData(rankingData);
     if (result.success) {
         alert("Data saved to cloud!");
@@ -155,9 +249,7 @@ async function saveToCloud() {
     }
 }
 
-// Función para cargar datos desde la nube de Supabase
 async function loadFromCloud() {
-    // Verificar si hay usuario logueado
     if (typeof getCurrentUser === 'undefined' || !getCurrentUser()) {
         alert("Please login first. Click the Login button.");
         if (typeof showAuthModal !== 'undefined') {
@@ -165,66 +257,24 @@ async function loadFromCloud() {
         }
         return;
     }
-    
+
     if (typeof loadRankingData === 'undefined') {
         alert("Cloud feature not available");
         return;
     }
-    
+
     alert("Loading data from cloud for user: " + getCurrentUser().username);
-    
+
     const result = await loadRankingData();
-    
-    if (result.success) {
-        // Cargar los datos en las variables globales
-        sortedIndexList = result.data.sortedIndexList;
-        recordDataList = result.data.recordDataList;
-        parentIndexList = result.data.parentIndexList;
-        leftIndex = result.data.leftIndex;
-        leftInnerIndex = result.data.leftInnerIndex;
-        rightIndex = result.data.rightIndex;
-        rightInnerIndex = result.data.rightInnerIndex;
-        battleNo = result.data.battleNo;
-        sortedNo = result.data.sortedNo;
-        pointer = result.data.pointer;
-        totalBattles = result.data.totalBattles;
-        
-        // Guardar también en localStorage para respaldo
-        autoSave();
-        
-        alert(`Data loaded! Battle ${battleNo} of ${totalBattles}`);
-        
-        // Mostrar la batalla actual
-        if (leftIndex == -1) {
-            document.querySelector('.progress-container').removeAttribute("hidden");
-            progressBar(`Completed! (${battleNo} battles)`, 100);
-            result();
-        } else {
-            document.querySelector('.title').style.display = "none";
-            document.getElementById("start").style.display = "none";
-            document.getElementById("load").style.display = "none";
-            
-            // Verificar si ya existe el botón Undo
-            if (!document.querySelector('.basic-button[onclick="undo()"]')) {
-                let button1 = document.createElement("button");
-                button1.classList.add("basic-button");
-                button1.textContent = "Undo";
-                button1.addEventListener("click", undo);
-                let container = document.querySelector(".button-container");
-                container.appendChild(button1);
-            }
-            
-            document.querySelector('.progress-container').removeAttribute("hidden");
-            showDuel(sortedIndexList[leftIndex][leftInnerIndex], sortedIndexList[rightIndex][rightInnerIndex]);
-        }
+
+    if (result.success && result.data) {
+        renderLoadedRankingState(result.data, true);
     } else {
         alert("Error loading from cloud: " + result.error + "\n\nMake sure you have saved data first. Play some battles and the data will auto-save to cloud.");
     }
 }
 
-// Modificar autoSave para que no falle
 function autoSave() {
-    // Guardar en localStorage siempre
     localStorage.setItem(`${config.localStoragePrefix}-sortedIndexList`, JSON.stringify(sortedIndexList));
     localStorage.setItem(`${config.localStoragePrefix}-recordDataList`, JSON.stringify(recordDataList));
     localStorage.setItem(`${config.localStoragePrefix}-parentIndexList`, JSON.stringify(parentIndexList));
@@ -236,8 +286,7 @@ function autoSave() {
     localStorage.setItem(`${config.localStoragePrefix}-sortedNo`, JSON.stringify(sortedNo));
     localStorage.setItem(`${config.localStoragePrefix}-pointer`, JSON.stringify(pointer));
     localStorage.setItem(`${config.localStoragePrefix}-totalBattles`, JSON.stringify(totalBattles));
-    
-    // Guardar en cloud solo si las funciones existen
+
     if (typeof getCurrentUser !== 'undefined' && getCurrentUser() && typeof saveRankingData !== 'undefined') {
         const rankingData = {
             sortedIndexList,
@@ -256,9 +305,6 @@ function autoSave() {
     }
 }
 
-// El resto de tus funciones (showDuel, pick, start, undo, result, etc.) van aquí
-// ... mantén todas tus funciones originales ...
-
 function showDuel(id1, id2) {
     const duelContainer = document.getElementById('duel');
     duelContainer.innerHTML = "";
@@ -269,51 +315,38 @@ function showDuel(id1, id2) {
 
         let mediaElement = null;
 
-        // Sistema de fallback según el formato seleccionado
         if (mediaFormat === "video") {
-            // Intentar: Video local -> YouTube -> Audio
             if (music.video) {
                 mediaElement = createVideoElement(music);
             }
-            
             if (!mediaElement && music.youtube) {
                 mediaElement = createYouTubeElement(music);
             }
-            
             if (!mediaElement && music.mp3) {
                 mediaElement = createAudioElement(music);
             }
-        } 
-        else if (mediaFormat === "youtube") {
-            // Intentar: YouTube -> Video local -> Audio
+        } else if (mediaFormat === "youtube") {
             if (music.youtube) {
                 mediaElement = createYouTubeElement(music);
             }
-            
             if (!mediaElement && music.video) {
                 mediaElement = createVideoElement(music);
             }
-            
             if (!mediaElement && music.mp3) {
                 mediaElement = createAudioElement(music);
             }
-        } 
-        else if (mediaFormat === "audio") {
-            // Intentar: Audio -> YouTube -> Video local
+        } else if (mediaFormat === "audio") {
             if (music.mp3) {
                 mediaElement = createAudioElement(music);
             }
-            
             if (!mediaElement && music.youtube) {
                 mediaElement = createYouTubeElement(music);
             }
-            
             if (!mediaElement && music.video) {
                 mediaElement = createVideoElement(music);
             }
         }
 
-        // Si aún no hay ningún medio disponible
         if (!mediaElement) {
             mediaElement = `<div class="no-media">No hay contenido multimedia disponible para esta canción</div>`;
         }
@@ -328,17 +361,16 @@ function showDuel(id1, id2) {
         button.textContent = "PICK";
         button.addEventListener('click', () => {
             if (isLeft) {
-                 pick('left');
+                pick('left');
             } else {
-                 pick('right');
+                pick('right');
             }
-         });
+        });
 
-         card.appendChild(button);
-         return card;
+        card.appendChild(button);
+        return card;
     }
 
-    // Función auxiliar para crear elemento de video local
     function createVideoElement(music) {
         try {
             if (music.video.includes("youtube.com")) {
@@ -357,11 +389,9 @@ function showDuel(id1, id2) {
         return null;
     }
 
-    // Función auxiliar para crear elemento de YouTube
     function createYouTubeElement(music) {
         try {
             let videoId = music.youtube;
-            // Si la URL es completa, extraer el ID
             if (music.youtube.includes("youtube.com") || music.youtube.includes("youtu.be")) {
                 if (music.youtube.includes("youtube.com/watch?v=")) {
                     videoId = new URL(music.youtube).searchParams.get("v");
@@ -376,7 +406,6 @@ function showDuel(id1, id2) {
         return null;
     }
 
-    // Función auxiliar para crear elemento de audio
     function createAudioElement(music) {
         try {
             if (music.mp3.includes("animemusicquiz")) {
@@ -402,7 +431,6 @@ function showDuel(id1, id2) {
 }
 
 function pick(sortType) {
-
     sortedIndexListPrev = sortedIndexList.slice(0);
     recordDataListPrev = recordDataList.slice(0);
     parentIndexListPrev = parentIndexList.slice(0);
@@ -449,54 +477,14 @@ function pick(sortType) {
         pointer = 0;
     }
 
-     if (leftIndex < 0) {
+    if (leftIndex < 0) {
         progressBar(`Completed! (${battleNo} battles)`, 100);
         autoSave();
-        
-        // 🔹 GUARDAR EN NUBE AL TERMINAR 🔹
-        if (typeof getCurrentUser !== 'undefined' && getCurrentUser() && typeof saveRankingData !== 'undefined') {
-            const rankingData = {
-                sortedIndexList,
-                recordDataList,
-                parentIndexList,
-                leftIndex,
-                leftInnerIndex,
-                rightIndex,
-                rightInnerIndex,
-                battleNo,
-                sortedNo,
-                pointer,
-                totalBattles
-            };
-            saveRankingData(rankingData).then(result => {
-                if (result.success) console.log("Final data saved to cloud");
-                else console.log("Cloud save failed:", result.error);
-            });
-        }
         configureLoadButton();
         result();
     } else {
         battleNo++;
         autoSave();
-        
-        // 🔹 GUARDAR EN NUBE DESPUÉS DE CADA BATALLA 🔹
-        if (typeof getCurrentUser !== 'undefined' && getCurrentUser() && typeof saveRankingData !== 'undefined') {
-            const rankingData = {
-                sortedIndexList,
-                recordDataList,
-                parentIndexList,
-                leftIndex,
-                leftInnerIndex,
-                rightIndex,
-                rightInnerIndex,
-                battleNo,
-                sortedNo,
-                pointer,
-                totalBattles
-            };
-            saveRankingData(rankingData).catch(err => console.log("Cloud save error:", err));
-        }
-        
         showDuel(sortedIndexList[leftIndex][leftInnerIndex], sortedIndexList[rightIndex][rightInnerIndex]);
     }
 }
@@ -515,52 +503,60 @@ function recordData(sortType) {
 }
 
 function start() {
+    totalBattles = 0;
     document.querySelector('.title').style.display = "none";
     document.getElementById("start").style.display = "none";
     document.getElementById("load").style.display = "none";
 
-    let button1 = document.createElement("button");
-    button1.classList.add("basic-button");
-    button1.textContent = "Undo";
-    button1.addEventListener("click", undo);
+    if (!document.getElementById("undoBtn")) {
+        let button1 = document.createElement("button");
+        button1.id = "undoBtn";
+        button1.classList.add("basic-button");
+        button1.textContent = "Undo";
+        button1.addEventListener("click", undo);
 
-    let container = document.querySelector(".button-container");
-    container.appendChild(button1);
+        let container = document.querySelector(".button-container");
+        container.appendChild(button1);
+    }
 
     musicDataToSort = musicData.slice(0);
     recordDataList = musicDataToSort.map(() => 0);
+    sortedIndexList = [];
+    parentIndexList = [];
     sortedIndexList[0] = musicDataToSort.map((val, idx) => idx);
     parentIndexList[0] = -1;
 
-    let midpoint = 0;   // Indicates where to split the array.
-    let marker = 1;   // Indicates where to place our newly split array.
+    let midpoint = 0;
+    let marker = 1;
 
     for (let i = 0; i < sortedIndexList.length; i++) {
         if (sortedIndexList[i].length > 1) {
             let parent = sortedIndexList[i];
             midpoint = Math.ceil(parent.length / 2);
 
-            sortedIndexList[marker] = parent.slice(0, midpoint);              // Split the array in half, and put the left half into the marked index.
+            sortedIndexList[marker] = parent.slice(0, midpoint);
             totalBattles += sortedIndexList[marker].length;
-            parentIndexList[marker] = i;                                      // Record where it came from.
-            marker++;                                                         // Increment the marker to put the right half into.
+            parentIndexList[marker] = i;
+            marker++;
 
-            sortedIndexList[marker] = parent.slice(midpoint, parent.length);  // Put the right half next to its left half.
+            sortedIndexList[marker] = parent.slice(midpoint, parent.length);
             totalBattles += sortedIndexList[marker].length;
-            parentIndexList[marker] = i;                                      // Record where it came from.
-            marker++;                                                         // Rinse and repeat, until we get arrays of length 1. This is initialization of merge sort.
+            parentIndexList[marker] = i;
+            marker++;
         }
     }
 
-    leftIndex = sortedIndexList.length - 2;    // Start with the second last value and...
-    rightIndex = sortedIndexList.length - 1;    // the last value in the sorted list and work our way down to index 0.
-
-    leftInnerIndex = 0;                        // Inner indexes, because we'll be comparing the left array
-    rightInnerIndex = 0;                        // to the right array, in order to merge them into one sorted array.
+    leftIndex = sortedIndexList.length - 2;
+    rightIndex = sortedIndexList.length - 1;
+    leftInnerIndex = 0;
+    rightInnerIndex = 0;
+    battleNo = 1;
+    sortedNo = 0;
+    pointer = 0;
 
     showDuel(sortedIndexList[leftIndex][leftInnerIndex], sortedIndexList[rightIndex][rightInnerIndex]);
     document.querySelector('.progress-container').removeAttribute("hidden");
-        configureLoadButton();
+    configureLoadButton();
 }
 
 function progressBar(indicator, percentage) {
@@ -569,7 +565,6 @@ function progressBar(indicator, percentage) {
 }
 
 function undo() {
-
     if (battleNo === 1) {
         return;
     }
@@ -592,7 +587,6 @@ function undo() {
 }
 
 function result() {
-
     const elements = document.querySelectorAll('.music-card');
     elements.forEach(element => {
         element.style.display = 'none';
@@ -605,19 +599,21 @@ function result() {
     let buttons = document.querySelectorAll('.basic-button');
     buttons.forEach(btn => btn.style.display = "none");
 
-    let button1 = document.createElement("button");
-    button1.classList.add("copy-button");
-    button1.textContent = "Copy ranks to clipboard";
-    button1.addEventListener("click", copyToClipboard);
-    
-    let button2 = document.createElement("button");
-    button2.classList.add("copy-button");
-    button2.textContent = "Copy sorted results";
-    button2.addEventListener("click", copyResults);
+    if (!document.querySelector('.copy-button')) {
+        let button1 = document.createElement("button");
+        button1.classList.add("copy-button");
+        button1.textContent = "Copy ranks to clipboard";
+        button1.addEventListener("click", copyToClipboard);
 
-    let container = document.querySelector(".button-container");
-    container.appendChild(button1);
-    container.appendChild(button2);
+        let button2 = document.createElement("button");
+        button2.classList.add("copy-button");
+        button2.textContent = "Copy sorted results";
+        button2.addEventListener("click", copyResults);
+
+        let container = document.querySelector(".button-container");
+        container.appendChild(button1);
+        container.appendChild(button2);
+    }
 
     const table = document.createElement('table');
     const thead = document.createElement('thead');
@@ -662,12 +658,12 @@ function result() {
     table.appendChild(tbody);
 
     const duelContainer = document.querySelector('.duel-container');
+    duelContainer.innerHTML = "";
     const tableContainer = document.createElement('div');
     tableContainer.className = "table-container";
     tableContainer.appendChild(table);
     duelContainer.appendChild(tableContainer);
-        configureLoadButton();
-
+    configureLoadButton();
 }
 
 function showSettings() {
@@ -704,7 +700,6 @@ function selectOption(type, element) {
         }
     }
 
-    // Actualizar la vista si hay una batalla en curso
     if (sortedIndexList && sortedIndexList.length > 0 && leftIndex !== undefined) {
         showDuel(sortedIndexList[leftIndex][leftInnerIndex], sortedIndexList[rightIndex][rightInnerIndex]);
     }
@@ -786,28 +781,19 @@ function loadProgress() {
         document.getElementById("start").style.display = "none";
         document.getElementById("load").style.display = "none";
 
-        let button1 = document.createElement("button");
-        button1.classList.add("basic-button");
-        button1.textContent = "Undo";
-        button1.addEventListener("click", undo);
+        if (!document.getElementById("undoBtn")) {
+            let button1 = document.createElement("button");
+            button1.id = "undoBtn";
+            button1.classList.add("basic-button");
+            button1.textContent = "Undo";
+            button1.addEventListener("click", undo);
 
-        let container = document.querySelector(".button-container");
-        container.appendChild(button1);
+            let container = document.querySelector(".button-container");
+            container.appendChild(button1);
+        }
 
         document.querySelector('.progress-container').removeAttribute("hidden");
 
         showDuel(sortedIndexList[leftIndex][leftInnerIndex], sortedIndexList[rightIndex][rightInnerIndex]);
     }
- document.addEventListener("DOMContentLoaded", function() {
-    document.title = config.title;
-    document.querySelector('meta[name="og:site_name"]')?.setAttribute("content", config.title);
-    document.querySelector('meta[name="og:description"]')?.setAttribute("content", config.description);
-    
-    // Configurar auth modal si existe
-    if (typeof setupAuthModal !== 'undefined') {
-        setupAuthModal();
-    }
-    
-    configureLoadButton();
- });   
 }

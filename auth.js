@@ -1,13 +1,13 @@
 // auth.js
-const SUPABASE_URL = 'https://xsciqtvfknxjpsdgytsv.supabase.co'; // Reemplaza con tu URL
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhzY2lxdHZma254anBzZGd5dHN2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3NTQyNjgsImV4cCI6MjA5MDMzMDI2OH0.9GG43QuwzXYO_D6hDX1Ga0zZISgCJzJS3Wf_09lcmXk'; // Reemplaza con tu clave anónima
+const SUPABASE_URL = 'https://xsciqtvfknxjpsdgytsv.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhzY2lxdHZma254anBzZGd5dHN2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3NTQyNjgsImV4cCI6MjA5MDMzMDI2OH0.9GG43QuwzXYO_D6hDX1Ga0zZISgCJzJS3Wf_09lcmXk';
 
 let currentUser = null;
 let isSavingRanking = false;
 let pendingRankingData = null;
 
-// Inicializar Supabase
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Renombrar la instancia evita colisionar con el identificador global 'supabase'
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // Función para registrar usuario
 async function registerUser(username, password) {

@@ -181,6 +181,3 @@ function logout() {
 function getCurrentUser() {
   return currentUser;
 }
-```[cite: 2]
-
-Reemplaza el contenido de `auth.js`, haz una recarga forzada (`Ctrl + Shift + R`) y prueba el login de nuevo[cite: 2]. ¿Ya pasa limpio?
